@@ -675,9 +675,10 @@
 
   // Layout & Cinema Mode
   function setLayout(mode) {
-    state.layout = mode;
-    localStorage.setItem(STORAGE_KEYS.layout, mode);
-    layoutBtns.forEach((btn) => btn.classList.toggle('active', btn.dataset.layout === mode));
+    const normalized = mode === '2' ? '2h' : mode;
+    state.layout = normalized;
+    localStorage.setItem(STORAGE_KEYS.layout, normalized);
+    layoutBtns.forEach((btn) => btn.classList.toggle('active', btn.dataset.layout === normalized));
     applyGridLayout();
     state.streams.forEach(syncTileState);
     renderMixer();
@@ -724,9 +725,12 @@
 
     let cols = 1;
     let rows = 1;
-    if (state.layout === '2') {
+    if (state.layout === '2h' || state.layout === '2') {
       cols = Math.min(2, n);
       rows = Math.ceil(n / cols);
+    } else if (state.layout === '2v') {
+      cols = 1;
+      rows = n;
     } else if (state.layout === '4') {
       cols = 2;
       rows = Math.max(2, Math.ceil(n / 2));
