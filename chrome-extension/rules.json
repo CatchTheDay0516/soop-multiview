@@ -1,0 +1,22 @@
+[
+  {
+    "id": 1,
+    "priority": 1,
+    "action": {
+      "type": "modifyHeaders",
+      "responseHeaders": [
+        { "header": "content-security-policy", "operation": "remove" },
+        { "header": "x-frame-options", "operation": "remove" }
+      ]
+    },
+    "condition": {
+      "urlFilter": "||chzzk.naver.com/live/",
+      "initiatorDomains": [
+        "catchtheday0516.github.io",
+        "localhost",
+        "127.0.0.1"
+      ],
+      "resourceTypes": ["sub_frame"]
+    }
+  }
+]
