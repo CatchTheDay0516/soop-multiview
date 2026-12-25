@@ -427,7 +427,7 @@
         id="frame-${stream.uid}"
         name="${escapeHtml(stream.id)}"
         src="${getEmbedUrl(stream)}"
-        allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+        allow="autoplay; fullscreen; encrypted-media; picture-in-picture; local-network-access; loopback-network"
         allowfullscreen
         referrerpolicy="origin"
         title="${escapeHtml(stream.name)} 라이브 방송"
