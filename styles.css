@@ -1093,7 +1093,6 @@ body.is-dragging .tile-iframe {
   border-radius: var(--radius-md);
   background: var(--panel-elevated);
   border: 1px solid var(--border-subtle);
-  min-width: 224px;
   flex-shrink: 0;
   transition: border-color var(--transition-fast);
 }

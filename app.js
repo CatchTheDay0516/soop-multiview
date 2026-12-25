@@ -452,31 +452,14 @@
     const badgeLabel = stream.platform === 'chzzk' ? '치지직' : 'SOOP';
 
     tile.innerHTML = `
-      <div class="tile-bar" draggable="true" data-drag-uid="${stream.uid}" title="드래그해 자리 교체 · 더블클릭으로 포커스 전환">
+      <div class="tile-bar" draggable="true" data-drag-uid="${stream.uid}" title="드래그해 자리 교체">
         <div class="tile-identity">
           <span class="tile-slot-num" id="slot-${stream.uid}">1</span>
           <span class="platform-badge ${stream.platform}">${badgeLabel}</span>
           <span class="tile-name" id="tile-name-${stream.uid}"></span>
         </div>
         <div class="tile-actions">
-          <div class="tile-mini-vol-wrap" title="방송 볼륨 조절">
-            <input
-              type="range"
-              class="tile-mini-slider"
-              id="tile-slider-${stream.uid}"
-              min="0"
-              max="100"
-              step="1"
-              value="${stream.muted ? 0 : stream.volume}"
-              data-vol-uid="${stream.uid}"
-              aria-label="${escapeHtml(stream.name)} 볼륨"
-            >
-            <span class="tile-mini-vol-text" id="tile-vol-text-${stream.uid}">${stream.muted ? '0%' : `${stream.volume}%`}</span>
-          </div>
           <button type="button" class="tile-btn" data-action="fav" data-uid="${stream.uid}" title="즐겨찾기 등록/해제">☆</button>
-          <button type="button" class="tile-btn" data-action="solo" data-uid="${stream.uid}" title="이 방송 소리만 듣기">솔로</button>
-          <button type="button" class="tile-btn" data-action="mute" data-uid="${stream.uid}" title="음소거 전환">소리</button>
-          <button type="button" class="tile-btn" data-action="focus" data-uid="${stream.uid}" title="크게 보기">포커스</button>
           <button type="button" class="tile-btn close-btn" data-action="close" data-uid="${stream.uid}" title="방송 닫기" aria-label="방송 닫기">✕</button>
         </div>
       </div>
@@ -505,12 +488,6 @@
 
     const nameEl = tile.querySelector(`#tile-name-${stream.uid}`);
     if (nameEl) nameEl.textContent = stream.name;
-
-    const sliderEl = tile.querySelector(`#tile-slider-${stream.uid}`);
-    if (sliderEl) sliderEl.value = String(stream.muted ? 0 : stream.volume);
-
-    const volTextEl = tile.querySelector(`#tile-vol-text-${stream.uid}`);
-    if (volTextEl) volTextEl.textContent = stream.muted ? '0%' : `${stream.volume}%`;
 
     const favBtn = tile.querySelector('[data-action="fav"]');
     if (favBtn) {
@@ -619,7 +596,14 @@
     const mixerVol = document.getElementById(`mixer-vol-${uid}`);
     if (mixerVol) mixerVol.textContent = stream.muted ? '음소거' : `${stream.volume}%`;
     const chEl = document.getElementById(`mixer-ch-${uid}`);
-    if (chEl) chEl.classList.toggle('muted', stream.muted);
+    if (chEl) {
+      chEl.classList.toggle('muted', stream.muted);
+      const muteBtn = chEl.querySelector('[data-mixer-action="mute"]');
+      if (muteBtn) {
+        muteBtn.textContent = stream.muted ? '음소거' : '소리';
+        muteBtn.classList.toggle('muted', stream.muted);
+      }
+    }
     updateMuteAllButton();
   }
 
@@ -696,6 +680,7 @@
     layoutBtns.forEach((btn) => btn.classList.toggle('active', btn.dataset.layout === mode));
     applyGridLayout();
     state.streams.forEach(syncTileState);
+    renderMixer();
   }
 
   function focusStream(uid, toggleIfFocused = false) {
@@ -709,6 +694,7 @@
     } else {
       applyGridLayout();
       state.streams.forEach(syncTileState);
+      renderMixer();
     }
   }
 
@@ -770,6 +756,7 @@
       const ch = document.createElement('div');
       ch.className = 'mixer-channel';
       ch.id = `mixer-ch-${s.uid}`;
+      const isFocused = state.layout === 'focus' && state.focusedUid === s.uid;
       if (state.soloUid === s.uid) ch.classList.add('soloed');
       if (s.muted) ch.classList.add('muted');
 
@@ -790,15 +777,16 @@
           aria-label="${escapeHtml(s.name)} 볼륨"
         >
         <div class="mixer-ch-btns">
-          <button type="button" class="mixer-mini-btn ${state.soloUid === s.uid ? 'active' : ''}" data-mixer-action="solo" data-uid="${s.uid}" title="솔로 (단축키 ${idx + 1})">S</button>
-          <button type="button" class="mixer-mini-btn ${s.muted ? 'muted' : ''}" data-mixer-action="mute" data-uid="${s.uid}" title="음소거">M</button>
+          <button type="button" class="mixer-mini-btn ${state.soloUid === s.uid ? 'active' : ''}" data-mixer-action="solo" data-uid="${s.uid}" title="솔로 (단축키 ${idx + 1})">솔로</button>
+          <button type="button" class="mixer-mini-btn ${s.muted ? 'muted' : ''}" data-mixer-action="mute" data-uid="${s.uid}" title="소리 켜기/음소거">${s.muted ? '음소거' : '소리'}</button>
+          <button type="button" class="mixer-mini-btn ${isFocused ? 'active' : ''}" data-mixer-action="focus" data-uid="${s.uid}" title="이 방송 크게 보기">포커스</button>
         </div>
       `;
       mixerChannels.appendChild(ch);
     });
   }
 
-  // Favorites Management (LIVE sorted by viewer count + collapsible offline)
+  // Favorites Management (LIVE pinned to top + collapsible offline)
   function addFavorite(platform, id, name, tag = '') {
     const existing = findFavorite(platform, id);
     if (existing) {
@@ -852,7 +840,7 @@
     const initial = (fav.name || fav.id).slice(0, 1).toUpperCase();
     const badgeLabel = fav.platform === 'chzzk' ? '치지직' : 'SOOP';
     const metaText = fav.isLive
-      ? `${formatViewers(fav.viewers)}${fav.tag ? ` · ${fav.tag}` : ''}`
+      ? (fav.tag ? `LIVE · ${fav.tag}` : 'LIVE')
       : fav.tag || (fav.platform === 'chzzk' ? '치지직 채널' : fav.id);
 
     item.innerHTML = `
@@ -1226,7 +1214,7 @@
     }
   });
 
-  // Stream Grid Clicks, Mini Volume, Double-Click Focus, and Drag-and-Drop Swap
+  // Stream Grid Clicks & Drag-and-Drop Swap
   streamGrid.addEventListener('click', (e) => {
     if (e.target.closest('[data-open-guide]')) {
       openModal(guideModal);
@@ -1238,23 +1226,7 @@
     const action = btn.dataset.action;
 
     if (action === 'close') removeStream(uid);
-    else if (action === 'mute') toggleMute(uid);
-    else if (action === 'solo') toggleSolo(uid);
-    else if (action === 'focus') focusStream(uid, true);
     else if (action === 'fav') toggleFavoriteFromStream(uid);
-  });
-
-  streamGrid.addEventListener('input', (e) => {
-    if (e.target.classList.contains('tile-mini-slider')) {
-      setVolume(Number(e.target.dataset.volUid), e.target.value);
-    }
-  });
-
-  streamGrid.addEventListener('dblclick', (e) => {
-    const bar = e.target.closest('.tile-bar');
-    if (!bar || e.target.closest('button') || e.target.closest('input')) return;
-    const uid = Number(bar.dataset.dragUid);
-    if (uid) focusStream(uid, true);
   });
 
   streamGrid.addEventListener('dragstart', (e) => {
@@ -1315,6 +1287,7 @@
     const uid = Number(btn.dataset.uid);
     if (btn.dataset.mixerAction === 'solo') toggleSolo(uid);
     else if (btn.dataset.mixerAction === 'mute') toggleMute(uid);
+    else if (btn.dataset.mixerAction === 'focus') focusStream(uid, true);
   });
 
   // Keyboard Shortcuts: 1-4 Solo, F Cinema Mode, Esc Close/Exit
