@@ -291,7 +291,59 @@
     const iframe = document.getElementById(`frame-${stream.uid}`);
     if (!iframe) return;
     stream.ready = false;
-    iframe.src = `https://play.sooplive.com/${encodeURIComponent(stream.id)}/direct?fromApi=1&r=${Date.now()}`;
+    stream.loaded = false;
+    iframe.src = 'about:blank';
+    setTimeout(() => {
+      const current = document.getElementById(`frame-${stream.uid}`);
+      if (current) {
+        current.src = `https://play.sooplive.com/${encodeURIComponent(stream.id)}/direct?fromApi=1&r=${Date.now()}`;
+      }
+    }, 200);
+  }
+
+  function destroyTileCleanly(tile) {
+    if (!tile) return;
+    const iframe = tile.querySelector('iframe');
+    if (iframe && iframe.src && iframe.src !== 'about:blank') {
+      try {
+        iframe.contentWindow?.postMessage({ cmd: 'Ppause' }, 'https://play.sooplive.com');
+      } catch {
+        // Ignore cross-origin errors
+      }
+      tile.hidden = true;
+      tile.style.display = 'none';
+      tile.id = '';
+      iframe.id = '';
+      iframe.src = 'about:blank';
+      setTimeout(() => tile.remove(), 220);
+    } else {
+      tile.remove();
+    }
+  }
+
+  function reloadStreamTile(uid) {
+    const stream = state.streams.find((s) => s.uid === uid);
+    if (!stream) return;
+    const iframe = document.getElementById(`frame-${uid}`);
+    if (!iframe) return;
+
+    stream.ready = false;
+    stream.loaded = false;
+    if (stream.platform === 'soop') {
+      try {
+        iframe.contentWindow?.postMessage({ cmd: 'Ppause' }, 'https://play.sooplive.com');
+      } catch {
+        // Ignore
+      }
+    }
+    iframe.src = 'about:blank';
+    setTimeout(() => {
+      const current = document.getElementById(`frame-${uid}`);
+      if (!current) return;
+      const base = getEmbedUrl(stream);
+      current.src = stream.platform === 'soop' ? `${base}&r=${Date.now()}` : base;
+    }, 260);
+    showToast(`${stream.name} 방송을 다시 불러옵니다.`);
   }
 
   // Stream Management
@@ -327,6 +379,7 @@
       muted: shouldMuteByDefault,
       paused: false,
       ready: false,
+      loaded: false,
     };
 
     state.streams.push(stream);
@@ -334,8 +387,8 @@
       state.focusedUid = stream.uid;
     }
 
-    mountStreamTile(stream);
-    persistActiveStreams();
+    mountStreamTile(stream, options.mountDelayMs || 0);
+    if (!options.skipPersist) persistActiveStreams();
     updateStageVisibility();
     applyGridLayout();
     updateSlotNumbers();
@@ -354,7 +407,7 @@
     if (idx === -1) return;
 
     const [removed] = state.streams.splice(idx, 1);
-    document.getElementById(`tile-${uid}`)?.remove();
+    destroyTileCleanly(document.getElementById(`tile-${uid}`));
 
     if (state.focusedUid === uid) {
       state.focusedUid = state.streams[0]?.uid ?? null;
@@ -385,11 +438,12 @@
 
   function clearAllStreams() {
     if (!state.streams.length) return;
+    const existingTiles = Array.from(streamGrid.querySelectorAll('.stream-tile'));
     state.streams = [];
     state.focusedUid = null;
     state.soloUid = null;
     state.preSoloMuteMap = null;
-    streamGrid.innerHTML = '';
+    existingTiles.forEach(destroyTileCleanly);
     persistActiveStreams();
     updateStageVisibility();
     renderFavorites();
@@ -405,7 +459,7 @@
     );
   }
 
-  function mountViewportContent(viewport, stream) {
+  function mountViewportContent(viewport, stream, mountDelayMs = 0) {
     if (stream.platform === 'chzzk' && !state.extensionConnected) {
       viewport.innerHTML = `
         <div class="chzzk-gate">
@@ -421,12 +475,15 @@
       return;
     }
 
+    const deferSoop = stream.platform === 'soop' && mountDelayMs > 0;
+    const initialSrc = deferSoop ? 'about:blank' : getEmbedUrl(stream);
+
     viewport.innerHTML = `
       <iframe
         class="tile-iframe"
         id="frame-${stream.uid}"
         name="${escapeHtml(stream.id)}"
-        src="${getEmbedUrl(stream)}"
+        src="${initialSrc}"
         allow="autoplay; fullscreen; encrypted-media; picture-in-picture; local-network-access; loopback-network"
         allowfullscreen
         referrerpolicy="origin"
@@ -435,6 +492,13 @@
     `;
 
     const iframe = viewport.querySelector('iframe');
+    if (deferSoop) {
+      setTimeout(() => {
+        const current = document.getElementById(`frame-${stream.uid}`);
+        if (current) current.src = getEmbedUrl(stream);
+      }, mountDelayMs);
+    }
+
     if (stream.platform === 'chzzk') {
       iframe.addEventListener('load', () => {
         setTimeout(() => sendAudioToIframe(stream), 800);
@@ -443,7 +507,7 @@
     }
   }
 
-  function mountStreamTile(stream) {
+  function mountStreamTile(stream, mountDelayMs = 0) {
     const tile = document.createElement('article');
     tile.className = 'stream-tile';
     tile.id = `tile-${stream.uid}`;
@@ -459,6 +523,7 @@
           <span class="tile-name" id="tile-name-${stream.uid}"></span>
         </div>
         <div class="tile-actions">
+          <button type="button" class="tile-btn" data-action="reload" data-uid="${stream.uid}" title="이 방송 다시 불러오기" aria-label="다시 불러오기">↻</button>
           <button type="button" class="tile-btn" data-action="fav" data-uid="${stream.uid}" title="즐겨찾기 등록/해제">☆</button>
           <button type="button" class="tile-btn close-btn" data-action="close" data-uid="${stream.uid}" title="방송 닫기" aria-label="방송 닫기">✕</button>
         </div>
@@ -467,13 +532,15 @@
     `;
 
     const viewport = tile.querySelector('.tile-viewport');
-    mountViewportContent(viewport, stream);
+    mountViewportContent(viewport, stream, mountDelayMs);
     streamGrid.appendChild(tile);
     syncTileState(stream);
   }
 
   function updateSlotNumbers() {
     state.streams.forEach((s, index) => {
+      const tile = document.getElementById(`tile-${s.uid}`);
+      if (tile) tile.style.order = String(index);
       const el = document.getElementById(`slot-${s.uid}`);
       if (el) el.textContent = String(index + 1);
     });
@@ -495,42 +562,16 @@
       favBtn.textContent = faved ? '★' : '☆';
       favBtn.classList.toggle('active', faved);
     }
-
-    const soloBtn = tile.querySelector('[data-action="solo"]');
-    if (soloBtn) soloBtn.classList.toggle('active', state.soloUid === stream.uid);
-
-    const muteBtn = tile.querySelector('[data-action="mute"]');
-    if (muteBtn) {
-      muteBtn.textContent = stream.muted ? '음소거됨' : '소리';
-      muteBtn.classList.toggle('muted', stream.muted);
-    }
-
-    const focusBtn = tile.querySelector('[data-action="focus"]');
-    if (focusBtn) {
-      focusBtn.classList.toggle('active', state.layout === 'focus' && state.focusedUid === stream.uid);
-    }
   }
 
-  // Drag-and-Drop Swap (Preserves live iframes without reloading)
+  // Drag-and-Drop Swap (Uses CSS order so live iframes never reload or leak sessions)
   function swapStreams(uidA, uidB) {
     if (uidA === uidB) return;
     const idxA = state.streams.findIndex((s) => s.uid === uidA);
     const idxB = state.streams.findIndex((s) => s.uid === uidB);
     if (idxA === -1 || idxB === -1) return;
 
-    const tileA = document.getElementById(`tile-${uidA}`);
-    const tileB = document.getElementById(`tile-${uidB}`);
-    if (!tileA || !tileB) return;
-
-    // Swap in array
     [state.streams[idxA], state.streams[idxB]] = [state.streams[idxB], state.streams[idxA]];
-
-    // Swap DOM nodes in-place without unmounting iframes
-    const placeholder = document.createElement('div');
-    streamGrid.insertBefore(placeholder, tileA);
-    streamGrid.insertBefore(tileA, tileB);
-    streamGrid.insertBefore(tileB, placeholder);
-    placeholder.remove();
 
     persistActiveStreams();
     updateSlotNumbers();
@@ -954,13 +995,18 @@
     const preset = state.presets.find((p) => p.id === presetId);
     if (!preset) return;
 
+    const existingTiles = Array.from(streamGrid.querySelectorAll('.stream-tile'));
+    const hadStreams = existingTiles.length > 0;
     state.streams = [];
     state.focusedUid = null;
     state.soloUid = null;
     state.preSoloMuteMap = null;
-    streamGrid.innerHTML = '';
+    existingTiles.forEach(destroyTileCleanly);
 
-    (preset.streamKeys || []).forEach((key) => addStream(key, { silent: true }));
+    const baseDelay = hadStreams ? 300 : 0;
+    (preset.streamKeys || []).forEach((key, idx) => {
+      addStream(key, { silent: true, mountDelayMs: baseDelay + idx * 240 });
+    });
     setLayout(preset.layout || 'auto');
     showToast(`"${preset.label}" 조합을 불러왔습니다.`);
   }
@@ -1052,7 +1098,9 @@
       if (!stream) return;
 
       if (data.cmd === 'PonReady') {
+        if (stream.loaded) return;
         stream.ready = true;
+        stream.loaded = true;
         e.source.postMessage(
           {
             cmd: 'Pload',
@@ -1188,7 +1236,9 @@
       showToast('SOOP 아이디 또는 치지직 방송 주소를 입력해 주세요.');
       return;
     }
-    targets.forEach((t) => addStream(t, { silent: targets.length > 1 }));
+    targets.forEach((t, idx) =>
+      addStream(t, { silent: targets.length > 1, mountDelayMs: idx * 240 })
+    );
     if (targets.length > 1) {
       showToast(`${targets.length}개 방송을 추가했습니다.`);
     }
@@ -1231,6 +1281,7 @@
 
     if (action === 'close') removeStream(uid);
     else if (action === 'fav') toggleFavoriteFromStream(uid);
+    else if (action === 'reload') reloadStreamTile(uid);
   });
 
   streamGrid.addEventListener('dragstart', (e) => {
@@ -1324,6 +1375,17 @@
     }
   });
 
+  // Release SOOP iframe sessions cleanly when refreshing or closing the tab
+  window.addEventListener('pagehide', () => {
+    streamGrid.querySelectorAll('iframe').forEach((fr) => {
+      try {
+        fr.src = 'about:blank';
+      } catch {
+        // Ignore
+      }
+    });
+  });
+
   // Initialize
   function init() {
     appShell.classList.toggle('sidebar-collapsed', state.sidebarCollapsed);
@@ -1334,7 +1396,10 @@
 
     const prevActive = loadJSON(STORAGE_KEYS.active, []);
     if (Array.isArray(prevActive) && prevActive.length > 0) {
-      prevActive.forEach((key) => addStream(key, { silent: true }));
+      prevActive.forEach((key, idx) =>
+        addStream(key, { silent: true, skipPersist: true, mountDelayMs: idx * 250 })
+      );
+      persistActiveStreams();
     }
     updateStageVisibility();
   }
