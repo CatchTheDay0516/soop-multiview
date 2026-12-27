@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SOOP · 치지직 멀티뷰 도우미",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "SOOP + 치지직(CHZZK) 동시 시청(채팅 숨김), 방송별 0~100% 독립 볼륨, 로그인 계정 즐겨찾기·실시간 LIVE 동기화를 지원합니다.",
   "permissions": [
     "declarativeNetRequest"
@@ -32,7 +32,7 @@
       ],
       "js": ["soop-audio-frame.js"],
       "all_frames": true,
-      "run_at": "document_idle"
+      "run_at": "document_start"
     },
     {
       "matches": [

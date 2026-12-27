@@ -459,6 +459,21 @@
     );
   }
 
+  function createStreamIframeHtml(stream, url) {
+    return `
+      <iframe
+        class="tile-iframe"
+        id="frame-${stream.uid}"
+        name="${escapeHtml(stream.id)}"
+        src="${url}"
+        allow="autoplay; fullscreen; encrypted-media; picture-in-picture; local-network *; loopback-network *; local-network-access *"
+        allowfullscreen
+        referrerpolicy="origin"
+        title="${escapeHtml(stream.name)} 라이브 방송"
+      ></iframe>
+    `;
+  }
+
   function mountViewportContent(viewport, stream, mountDelayMs = 0) {
     if (stream.platform === 'chzzk' && !state.extensionConnected) {
       viewport.innerHTML = `
@@ -475,35 +490,24 @@
       return;
     }
 
-    const deferSoop = stream.platform === 'soop' && mountDelayMs > 0;
-    const initialSrc = deferSoop ? 'about:blank' : getEmbedUrl(stream);
+    const insertIframe = () => {
+      // Ensure stream tile wasn't removed while waiting for staggered mount
+      if (!state.streams.some((s) => s.uid === stream.uid) || !viewport.isConnected) return;
+      viewport.innerHTML = createStreamIframeHtml(stream, getEmbedUrl(stream));
+      const iframe = viewport.querySelector('iframe');
+      if (iframe && stream.platform === 'chzzk') {
+        iframe.addEventListener('load', () => {
+          setTimeout(() => sendAudioToIframe(stream), 800);
+          setTimeout(() => sendAudioToIframe(stream), 2000);
+        });
+      }
+    };
 
-    viewport.innerHTML = `
-      <iframe
-        class="tile-iframe"
-        id="frame-${stream.uid}"
-        name="${escapeHtml(stream.id)}"
-        src="${initialSrc}"
-        allow="autoplay; fullscreen; encrypted-media; picture-in-picture; local-network-access; loopback-network"
-        allowfullscreen
-        referrerpolicy="origin"
-        title="${escapeHtml(stream.name)} 라이브 방송"
-      ></iframe>
-    `;
-
-    const iframe = viewport.querySelector('iframe');
-    if (deferSoop) {
-      setTimeout(() => {
-        const current = document.getElementById(`frame-${stream.uid}`);
-        if (current) current.src = getEmbedUrl(stream);
-      }, mountDelayMs);
-    }
-
-    if (stream.platform === 'chzzk') {
-      iframe.addEventListener('load', () => {
-        setTimeout(() => sendAudioToIframe(stream), 800);
-        setTimeout(() => sendAudioToIframe(stream), 2000);
-      });
+    if (stream.platform === 'soop' && mountDelayMs > 0) {
+      viewport.innerHTML = '';
+      setTimeout(insertIframe, mountDelayMs);
+    } else {
+      insertIframe();
     }
   }
 
@@ -1386,6 +1390,18 @@
     });
   });
 
+  async function checkLoopbackPermissionHint() {
+    if (!navigator.permissions?.query) return;
+    try {
+      const status = await navigator.permissions.query({ name: 'loopback-network' });
+      if (status.state === 'denied') {
+        showToast('SOOP 고화질(1080p)을 위해 주소창 왼쪽 사이트 설정에서 로컬 네트워크 권한을 허용해 주세요.');
+      }
+    } catch {
+      // Browser does not support granular loopback-network permission query
+    }
+  }
+
   // Initialize
   function init() {
     appShell.classList.toggle('sidebar-collapsed', state.sidebarCollapsed);
@@ -1393,6 +1409,7 @@
     renderFavorites();
     renderPresets();
     detectExtension();
+    checkLoopbackPermissionHint();
 
     const prevActive = loadJSON(STORAGE_KEYS.active, []);
     if (Array.isArray(prevActive) && prevActive.length > 0) {

@@ -4,7 +4,7 @@
   // Runs only inside embedded CHZZK iframes
   if (window.top === window) return;
 
-  // Force full-bleed 0,0 player layout and hide CHZZK nav/header/chat chrome
+  // Force full-bleed 0,0 player layout while keeping CHZZK's player controls and quality settings menu interactive
   const style = document.createElement('style');
   style.textContent = `
     html, body {
@@ -45,8 +45,7 @@
     }
     #live_player_layout,
     [class*="live_player_layout"],
-    .pzp-pc,
-    .webplayer-internal-core {
+    .pzp-pc {
       position: fixed !important;
       inset: 0 !important;
       margin: 0 !important;
@@ -61,6 +60,16 @@
       max-height: 100vh !important;
       z-index: 9999 !important;
       background: #000 !important;
+    }
+    .pzp-pc .webplayer-internal-core {
+      position: relative !important;
+      width: 100% !important;
+      height: 100% !important;
+      z-index: 1 !important;
+    }
+    .pzp-pc .pzp-pc__ui,
+    .pzp-pc [class*="pzp-ui-setting"] {
+      z-index: 50 !important;
     }
     .pzp-pc video,
     .webplayer-internal-video,

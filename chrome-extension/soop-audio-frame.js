@@ -1,8 +1,18 @@
 (() => {
   'use strict';
 
-  // Runs inside embedded play.sooplive.com iframes to apply independent per-stream volume.
+  // Runs inside embedded play.sooplive.com iframes to reveal quality controls and apply independent per-stream volume.
   if (window.top === window) return;
+
+  // Reveal SOOP's quality selector box (hidden by default in embeded_mode)
+  const style = document.createElement('style');
+  style.textContent = `
+    .embeded_mode #webplayer #player div.quality_box,
+    .embeded_mode #player div.quality_box {
+      display: block !important;
+    }
+  `;
+  (document.head || document.documentElement).appendChild(style);
 
   let targetVolume = null;
   let targetMuted = null;
