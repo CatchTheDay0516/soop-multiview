@@ -536,8 +536,8 @@
     `;
 
     const viewport = tile.querySelector('.tile-viewport');
-    mountViewportContent(viewport, stream, mountDelayMs);
     streamGrid.appendChild(tile);
+    mountViewportContent(viewport, stream, mountDelayMs);
     syncTileState(stream);
   }
 
